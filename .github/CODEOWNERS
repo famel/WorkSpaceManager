@@ -1,0 +1,27 @@
+
+# Responsables por defecto
+
+* @mosquerampablo
+
+
+
+# Microservicios backend (.NET)
+
+/services/ @mosquerampablo
+
+/shared/ @mosquerampablo
+
+
+
+# Aplicaciones cliente (Node.js)
+
+/apps/web-app/ @mosquerampablo
+
+/apps/mobile-app/ @mosquerampablo
+
+
+
+# Infraestructura y Base de datos
+
+/infra/ @mosquerampablo
+
