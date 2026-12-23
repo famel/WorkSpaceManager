@@ -195,3 +195,112 @@ jobs:
 
           echo "Control de calidad básico completado."
 
+  detect-changes:
+    name: Detección de Cambios
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      infra: ${{ steps.filter.outputs.infra }}
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Detectar módulos modificados
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            backend:
+              - 'services/**'
+              - 'shared/**'
+            frontend:
+              - 'apps/**'
+            infra:
+              - 'infra/**'
+
+      - name: Resumen de cambios detectados
+        run: |
+          echo "Backend (.NET) modificado: ${{ steps.filter.outputs.backend }}"
+          echo "Frontend (Node.js) modificado: ${{ steps.filter.outputs.frontend }}"
+          echo "Infraestructura modificada: ${{ steps.filter.outputs.infra }}"
+
+  secret-scanning:
+    name: Revisión de Secretos (Gitleaks)
+    runs-on: ubuntu-latest
+    container:
+      image: zricethezav/gitleaks:latest
+    steps:
+      - name: Checkout completo del historial
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ejecutar escaneo de secretos
+        run: gitleaks detect --source . --verbose --no-banner || true
+
+  clean-code:
+    name: Revisión de Clean Code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Verificar formato y estilo (.NET)
+        run: |
+          if [ -f "WorkSpaceManager.sln" ]; then
+            dotnet format WorkSpaceManager.sln --verify-no-changes --no-restore || true
+          fi
+
+      - name: Verificar scripts de lint en apps cliente
+        run: |
+          for app in apps/web-app apps/mobile-app; do
+            if [ -f "$app/package.json" ] && grep -q '"lint"' "$app/package.json"; then
+              echo "Script de lint detectado en $app"
+            else
+              echo "Sin script de lint configurado aún en $app"
+            fi
+          done
+
+  code-churn:
+    name: Cálculo de Code Churn
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout completo del historial
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calcular archivos con mayor tasa de cambio (hotspots)
+        run: |
+          echo "=== Top 10 archivos con mayor code churn (líneas añadidas + eliminadas) ==="
+          git log --numstat --pretty=format:"" -n 50 \
+            | awk 'NF==3 {adds[$3]+=$1; dels[$3]+=$2; total[$3]+=$1+$2} END {for (f in total) printf "%7d  (+%d / -%d)  %s\n", total[f], adds[f], dels[f], f}' \
+            | sort -nr \
+            | head -n 10
+
+  sbom:
+    name: Generación de SBOM (Syft)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Generar SBOM en formato SPDX JSON
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: sbom.spdx.json
+
+      - name: Subir SBOM como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-manager-sbom
+          path: sbom.spdx.json
+
