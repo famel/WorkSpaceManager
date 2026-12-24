@@ -1,0 +1,55 @@
+name: DORA Metrics Report
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 8 * * 1"
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  dora-metrics:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate DORA Metrics (last 30 days)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SINCE=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          SINCE_DATE=$(date -u -d '30 days ago' +%Y-%m-%d)
+
+          # 1. Deployment Frequency (Releases)
+          DF=$(gh api "repos/${{ github.repository }}/releases" --paginate \
+            --jq "[.[] | select(.draft == false and .published_at >= \"$SINCE\")] | length")
+
+          # 2. Lead Time (último PR fusionado)
+          LAST_LT=$(gh pr list --repo "${{ github.repository }}" --state merged --limit 1 \
+            --json number,createdAt,mergedAt \
+            --jq 'if length > 0 then "\(((.[0].mergedAt|fromdateiso8601) - (.[0].createdAt|fromdateiso8601)) / 60 | round) min (PR #\(.[0].number))" else "N/A" end')
+
+          # 3. Change Failure Rate (CFR)
+          FAILS=$(git log --since="$SINCE" --grep="Revert\|hotfix" -i --oneline | wc -l)
+          CFR=$(awk "BEGIN {if ($DF>0) printf \"%.1f%%\", ($FAILS/$DF)*100; else print \"0.0%\"}")
+
+          # 4. MTTR (Issues cerrados con etiqueta incident)
+          MTTR=$(gh issue list --repo "${{ github.repository }}" --state closed --label incident \
+            --search "closed:>=$SINCE_DATE" --json createdAt,closedAt \
+            --jq 'if length == 0 then "N/A (0 incidentes)" else "\(([.[] | ((.closedAt|fromdateiso8601) - (.createdAt|fromdateiso8601)) / 60] | add / length) | round) min (\(length) incidentes)" end')
+
+          {
+            echo "## Resumen de Métricas DORA (últimos 30 días)"
+            echo "| Métrica | Valor |"
+            echo "| :--- | :--- |"
+            echo "| **Deployment Frequency** | $DF release(s) / mes |"
+            echo "| **Lead Time (último PR)** | $LAST_LT |"
+            echo "| **Change Failure Rate (CFR)** | $CFR ($FAILS fallos / $DF releases) |"
+            echo "| **MTTR** | $MTTR |"
+          } >> "$GITHUB_STEP_SUMMARY"
