@@ -1,0 +1,1 @@
+- Dependencia de prueba añadida: Newtonsoft.Json (v13.0.3)
