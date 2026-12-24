@@ -4,7 +4,7 @@ name: CI Pipeline - WorkSpaceManager
 
 
 on:
-
+ 
   push:
 
     branches: [ master ]
